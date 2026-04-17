@@ -1,0 +1,370 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Nexus Meridian | meridian OS</title>
+    <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;600;800&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --bg: #0a0514; --neon: #00F0FF; --purple: #9D00FF; --text: #FFFFFF; 
+            --muted: #A09DB0; --glass: rgba(255, 255, 255, 0.03);
+            --border: rgba(255, 255, 255, 0.1); --alert: #ff2a5f;
+        }
+        * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Outfit', sans-serif; }
+        body { background: var(--bg); color: var(--text); height: 100vh; overflow: hidden; display: flex; transition: 0.5s; }
+        
+        /* ABSOLUTE LOCKDOWN UI */
+        body.lockdown-active .sidebar { transform: translateX(-100%); pointer-events: none; opacity: 0; }
+        body.lockdown-active { background: #000000 !important; }
+        body.lockdown-active .btn-mode, body.lockdown-active .nav-btn { pointer-events: none; filter: grayscale(1); opacity: 0.3; }
+        body.lockdown-active .btn-abort { display: none; }
+
+        /* EMERGENCY OVERRIDE FOR LOCKDOWN */
+        body.lockdown-active #v-emergency.active { 
+            display: flex !important; 
+            position: fixed; top: 0; left: 0; width: 100%; height: 100%; 
+            z-index: 9999; background: #000; padding: 40px;
+        }
+
+        .sidebar { width: 260px; padding: 40px 20px; display: flex; flex-direction: column; gap: 8px; border-right: 1px solid var(--border); background: rgba(0,0,0,0.4); backdrop-filter: blur(20px); transition: 0.6s cubic-bezier(0.4, 0, 0.2, 1); z-index: 100; }
+        .logo { font-size: 1.5rem; font-weight: 800; margin-bottom: 40px; }
+        .logo span { color: var(--neon); }
+
+        .nav-btn { background: transparent; border: none; color: var(--muted); padding: 12px 15px; border-radius: 10px; text-align: left; cursor: pointer; transition: 0.2s; }
+        .nav-btn.active { color: #fff; background: var(--glass); border-left: 3px solid var(--neon); }
+
+        .main { flex: 1; padding: 40px; overflow-y: auto; position: relative; }
+        .view { display: none; opacity: 0; flex-direction: column; height: 100%; }
+        .view.active { display: flex; animation: fadeIn 0.3s forwards; }
+        @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+
+        .panel { background: var(--glass); backdrop-filter: blur(15px); border: 1px solid var(--border); border-radius: 20px; padding: 25px; margin-bottom: 20px; }
+        
+        .mode-row { display: flex; gap: 10px; justify-content: center; margin-bottom: 20px; }
+        .btn-mode { background: rgba(255,255,255,0.05); border: 1px solid var(--border); color: var(--muted); padding: 8px 16px; border-radius: 20px; cursor: pointer; }
+        .btn-mode.active { border-color: var(--neon); color: var(--neon); background: rgba(0,240,255,0.05); }
+
+        .time-display { font-size: 8rem; font-weight: 800; text-align: center; margin: 10px 0; font-variant-numeric: tabular-nums; }
+        
+        .editor-header { display: flex; gap: 10px; margin-bottom: 10px; padding-bottom: 10px; border-bottom: 1px solid var(--border); }
+        .tag-btn { background: var(--glass); border: 1px solid var(--border); color: var(--muted); padding: 4px 10px; border-radius: 6px; cursor: pointer; font-size: 0.7rem; }
+
+        .chart-flex { display: flex; align-items: flex-end; gap: 8px; height: 120px; margin-top: 20px; border-bottom: 1px solid var(--border); }
+        .bar { flex: 1; background: linear-gradient(to top, var(--purple), var(--neon)); border-radius: 4px; min-height: 4px; transition: 0.5s ease; }
+
+        .btn { background: var(--neon); color: #000; border: none; padding: 12px 30px; border-radius: 50px; cursor: pointer; font-weight: 700; text-transform: uppercase; font-size: 0.8rem; }
+        .btn-call { background: #28a745; color: white; border: none; padding: 5px 12px; border-radius: 6px; cursor: pointer; font-size: 0.7rem; font-weight: bold; }
+        .btn-lock { width: 100%; margin-top: 15px; background: transparent; border: 1px solid var(--alert); color: var(--alert); padding: 10px; border-radius: 10px; cursor: pointer; font-weight: 600; }
+        .btn-lock.active { background: var(--alert); color: #fff; box-shadow: 0 0 15px var(--alert); }
+
+        #ai-chat { flex: 1; overflow-y: auto; margin-bottom: 15px; padding: 10px; background: rgba(0,0,0,0.2); border-radius: 10px; line-height: 1.5; }
+        .mixer-row { display: flex; align-items: center; justify-content: space-between; padding: 12px; background: rgba(255,255,255,0.02); border-radius: 12px; }
+        
+        .quick-dial-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 15px; }
+    </style>
+</head>
+<body oncontextmenu="return !document.body.classList.contains('lockdown-active')">
+
+    <audio id="snd-soft-click" src="https://assets.mixkit.co/active_storage/sfx/2571/2571-preview.mp3"></audio>
+    <audio id="snd-soft-bell" src="https://assets.mixkit.co/active_storage/sfx/1435/1435-preview.mp3"></audio>
+    <audio id="snd-soft-alert" src="https://assets.mixkit.co/active_storage/sfx/951/951-preview.mp3"></audio>
+    <audio id="amb-rain40" loop src="https://assets.mixkit.co/active_storage/sfx/1250/1250-preview.mp3"></audio>
+
+    <nav class="sidebar" id="sidebar">
+        <div class="logo">NEXUS<span>MERIDIAN</span></div>
+        <button class="nav-btn active" onclick="switchView('v-timer', this)">⏱️ Focus Engine</button>
+        <button class="nav-btn" onclick="switchView('v-mission', this)">🚀 Mission Control</button>
+        <button class="nav-btn" onclick="switchView('v-ai', this)">🤖 Aura AI</button>
+        <button class="nav-btn" onclick="switchView('v-audio', this)">🎧 Soundscapes</button>
+        <button class="nav-btn" onclick="switchView('v-notes', this)">🧠 Brain Dump</button>
+        <button class="nav-btn" style="color: var(--alert); margin-top: auto;" onclick="switchView('v-emergency', this)">🚨 Emergency Uplink</button>
+    </nav>
+
+    <main class="main">
+        <div id="v-timer" class="view active">
+            <div class="panel" style="text-align:center; max-width:600px; margin:auto;">
+                <div class="mode-row">
+                    <button class="btn-mode active" onclick="setMode(1500, this)">Deep Work</button>
+                    <button class="btn-mode" onclick="setMode(3600, this)">Flow State</button>
+                    <button class="btn-mode" onclick="setMode(300, this)">Break</button>
+                </div>
+                <div id="timeDisplay" class="time-display">25:00</div>
+                <div style="display:flex; justify-content:center; gap:10px;">
+                    <button class="btn" id="startBtn" onclick="toggleTimer()">Initialize Session</button>
+                    <button class="btn btn-abort" style="background:transparent; border:1px solid var(--border); color:#fff;" onclick="resetTimer()">Abort</button>
+                </div>
+                <button id="lockBtn" class="btn-lock" onclick="toggleLockdown()">🛡️ STRICT LOCKDOWN: OFF</button>
+                
+                <div id="timer-quick-dial" style="margin-top: 25px; border-top: 1px solid var(--border); padding-top: 15px;">
+                    <span style="font-size: 0.7rem; color: var(--muted); letter-spacing: 1px;">QUICK UPLINK</span>
+                    <div id="quick-dial-list" class="quick-dial-grid"></div>
+                </div>
+            </div>
+        </div>
+
+        <div id="v-emergency" class="view">
+            <div class="panel" style="max-width: 500px; margin: auto;">
+                <h3 style="color: var(--alert); margin-bottom: 15px;">EMERGENCY PROTOCOL</h3>
+                <div style="display: flex; gap: 10px; margin-bottom: 20px;">
+                    <input type="text" id="contact-name" placeholder="Name" style="flex: 1; background: #000; border: 1px solid var(--border); color: #fff; padding: 10px; border-radius: 8px;">
+                    <input type="text" id="contact-phone" placeholder="Number" style="flex: 1; background: #000; border: 1px solid var(--border); color: #fff; padding: 10px; border-radius: 8px;">
+                    <button class="btn" style="padding: 10px 20px;" onclick="addContact()">ADD</button>
+                </div>
+                <div id="contact-list" style="display: flex; flex-direction: column; gap: 10px;"></div>
+                <button class="btn-mode" style="margin-top: 20px; width: 100%;" onclick="switchView('v-timer', document.querySelector('.nav-btn'))">Back to System</button>
+            </div>
+        </div>
+
+        <div id="v-mission" class="view">
+            <div style="display:grid; grid-template-columns:1fr 1fr; gap:20px;">
+                <div class="panel"><span>TOTAL MISSIONS</span><h2 id="stat-total" style="color:var(--neon);">0</h2></div>
+                <div class="panel"><span>STREAK</span><h2 id="stat-streak" style="color:var(--purple);">0</h2></div>
+            </div>
+            <div class="panel"><h3>7-Day Cognitive Activity</h3><div class="chart-flex" id="analyticsChart"></div></div>
+        </div>
+
+        <div id="v-audio" class="view">
+            <div class="panel">
+                <h3>Acoustic Environment</h3>
+                <div class="mixer-row">
+                    <span>🌧️ Real Rain (40Hz Focus)</span>
+                    <button class="btn-mode" onclick="toggleAmb('rain40', this)">PLAY</button>
+                </div>
+            </div>
+        </div>
+
+        <div id="v-notes" class="view">
+            <div style="display:flex; gap:20px; height:100%;">
+                <div class="panel" style="flex:1;"><input type="file" onchange="loadPDF(this)"><embed id="pdf-view" width="100%" height="90%" style="display:none; margin-top:10px;"></div>
+                <div class="panel" style="flex:1; display:flex; flex-direction:column;">
+                    <div class="editor-header">
+                        <button class="tag-btn" onclick="addHeading('# ')">H1</button>
+                        <button class="tag-btn" onclick="addHeading('## ')">H2</button>
+                        <button class="tag-btn" onclick="addHeading('### ')">H3</button>
+                        <button class="tag-btn" onclick="addHeading('• ')">Bullet</button>
+                    </div>
+                    <textarea id="mdInput" onkeyup="saveNotes()" style="flex:1; background:transparent; color:#fff; border:none; outline:none; resize:none; font-size:1rem; line-height:1.6;" placeholder="Synthesize your research..."></textarea>
+                </div>
+            </div>
+        </div>
+
+        <div id="v-ai" class="view">
+            <div class="panel" style="display:flex; flex-direction:column; height:100%;">
+                <div id="ai-chat"></div>
+                <input type="text" id="ai-input" style="background:#000; border:1px solid var(--border); color:#fff; padding:15px; border-radius:10px;" placeholder="Query Aura..." onkeypress="if(event.key==='Enter') askAura()">
+            </div>
+        </div>
+    </main>
+
+    <script>
+        // --- API CONFIGURATION ---
+        // REPLACE THE STRING BELOW WITH YOUR ACTUAL GEMINI API KEY
+        const API_KEY = "AIzaSyAKo5eId0f3lsjUQ90M25V4BTbLBpwsBq0"; 
+
+        let timeLeft = 1500, timerId = null, isRunning = false, isLockdown = false;
+
+        document.addEventListener('DOMContentLoaded', () => {
+            renderContacts();
+            renderAnalytics();
+            document.getElementById('mdInput').value = localStorage.getItem('eq_notes') || '';
+        });
+
+        window.addEventListener('keydown', (e) => {
+            if (e.shiftKey && e.key === 'E') {
+                switchView('v-emergency', null);
+            }
+        });
+
+        function playSoft(id) { document.getElementById('snd-soft-' + id).play().catch(()=>{}); }
+
+        function addContact() {
+            const name = document.getElementById('contact-name').value;
+            const phone = document.getElementById('contact-phone').value;
+            if(!name || !phone) return;
+            let contacts = JSON.parse(localStorage.getItem('eq_contacts') || "[]");
+            contacts.push({ name, phone });
+            localStorage.setItem('eq_contacts', JSON.stringify(contacts));
+            document.getElementById('contact-name').value = '';
+            document.getElementById('contact-phone').value = '';
+            renderContacts();
+            playSoft('click');
+        }
+
+        function deleteContact(index) {
+            let contacts = JSON.parse(localStorage.getItem('eq_contacts') || "[]");
+            contacts.splice(index, 1);
+            localStorage.setItem('eq_contacts', JSON.stringify(contacts));
+            renderContacts();
+        }
+
+        function makeCall(number) {
+            window.location.href = `tel:${number}`;
+        }
+
+        function renderContacts() {
+            const list = document.getElementById('contact-list');
+            const quickList = document.getElementById('quick-dial-list');
+            const contacts = JSON.parse(localStorage.getItem('eq_contacts') || "[]");
+            
+            list.innerHTML = contacts.map((c, i) => `
+                <div class="mixer-row" style="background: rgba(255, 42, 95, 0.1); border: 1px solid var(--alert); margin-bottom: 5px;">
+                    <span><b>${c.name}</b></span>
+                    <div style="display:flex; gap:10px;">
+                        <button class="btn-call" onclick="makeCall('${c.phone}')">CALL</button>
+                        <button onclick="deleteContact(${i})" style="background:transparent; border:none; color:var(--alert); cursor:pointer; font-size:0.7rem;">REMOVE</button>
+                    </div>
+                </div>
+            `).join('');
+
+            quickList.innerHTML = contacts.slice(0, 4).map(c => `
+                <button class="btn-mode" onclick="makeCall('${c.phone}')" style="font-size:0.7rem; border-color:var(--alert); color:var(--alert);">
+                    📞 ${c.name}
+                </button>
+            `).join('');
+        }
+
+        function addHeading(symbol) {
+            const area = document.getElementById('mdInput');
+            const start = area.selectionStart;
+            area.value = area.value.substring(0, start) + symbol + area.value.substring(area.selectionEnd);
+            area.focus(); saveNotes();
+        }
+
+        function setMode(s, btn) {
+            if(isRunning) return;
+            timeLeft = s; updateDisplay();
+            document.querySelectorAll('.btn-mode').forEach(b => b.classList.remove('active'));
+            btn.classList.add('active'); playSoft('click');
+        }
+
+        function toggleLockdown() {
+            if(isRunning) return;
+            isLockdown = !isLockdown;
+            const btn = document.getElementById('lockBtn');
+            btn.classList.toggle('active');
+            btn.innerText = isLockdown ? "🛡️ STRICT LOCKDOWN: ENGAGED" : "🛡️ STRICT LOCKDOWN: OFF";
+            playSoft('click');
+        }
+
+        function toggleTimer() {
+            if(isRunning) {
+                if(isLockdown) { playSoft('alert'); return; }
+                clearInterval(timerId); isRunning = false;
+                document.getElementById('startBtn').innerText = "Initialize Session";
+            } else {
+                isRunning = true; playSoft('click');
+                if(isLockdown) {
+                    document.body.classList.add('lockdown-active');
+                    if(document.documentElement.requestFullscreen) document.documentElement.requestFullscreen();
+                    window.onbeforeunload = () => "Protocol active. You cannot leave.";
+                }
+                document.getElementById('startBtn').innerText = isLockdown ? "LOCKDOWN ACTIVE" : "Active";
+                timerId = setInterval(() => {
+                    timeLeft--; updateDisplay();
+                    if(timeLeft <= 0) { completeMission(); }
+                }, 1000);
+            }
+        }
+
+        function completeMission() {
+            clearInterval(timerId); playSoft('bell');
+            saveSession();
+            isRunning = false;
+            document.body.classList.remove('lockdown-active');
+            window.onbeforeunload = null;
+            document.getElementById('startBtn').innerText = "Initialize Session";
+            if (document.fullscreenElement) document.exitFullscreen();
+            alert("OBJECTIVE COMPLETE. SYSTEM RELEASED.");
+            timeLeft = 1500; updateDisplay();
+        }
+
+        function resetTimer() { 
+            if(isLockdown && isRunning) return; 
+            clearInterval(timerId); isRunning = false; 
+            timeLeft = 1500; updateDisplay(); 
+            document.body.classList.remove('lockdown-active');
+            window.onbeforeunload = null;
+            document.getElementById('startBtn').innerText = "Initialize Session";
+        }
+
+        function updateDisplay() { const m = Math.floor(timeLeft/60), s = timeLeft%60; document.getElementById('timeDisplay').innerText = `${m}:${s<10?'0':''}${s}`; }
+
+        function switchView(id, btn) {
+            if(document.body.classList.contains('lockdown-active') && id !== 'v-emergency') return;
+            playSoft('click');
+            document.querySelectorAll('.view').forEach(v => v.classList.remove('active'));
+            document.getElementById(id).classList.add('active');
+            document.querySelectorAll('.nav-btn').forEach(b => b.classList.remove('active'));
+            if(btn) btn.classList.add('active');
+            if(id === 'v-mission') renderAnalytics();
+        }
+
+        function toggleAmb(id, btn) {
+            const a = document.getElementById('amb-' + id);
+            if(a.paused) { a.play(); btn.innerText = "STOP"; btn.classList.add('active'); }
+            else { a.pause(); btn.innerText = "PLAY"; btn.classList.remove('active'); }
+        }
+
+        function saveSession() {
+            let logs = JSON.parse(localStorage.getItem('eq_logs') || "{}");
+            let d = new Date().toISOString().split('T')[0];
+            logs[d] = (logs[d] || 0) + 1;
+            localStorage.setItem('eq_logs', JSON.stringify(logs));
+        }
+
+        function renderAnalytics() {
+            const logs = JSON.parse(localStorage.getItem('eq_logs') || "{}");
+            const chart = document.getElementById('analyticsChart'); chart.innerHTML = "";
+            let total = 0; Object.values(logs).forEach(v => total += v);
+            document.getElementById('stat-total').innerText = total;
+            for(let i=6; i>=0; i--) {
+                let d = new Date(); d.setDate(d.getDate() - i);
+                let count = logs[d.toISOString().split('T')[0]] || 0;
+                let bar = document.createElement('div');
+                bar.className = 'bar'; bar.style.height = Math.min(count * 30, 100) + "px";
+                chart.appendChild(bar);
+            }
+        }
+
+        // --- AURA AI CORE ---
+        async function askAura() {
+            const inp = document.getElementById('ai-input'), chat = document.getElementById('ai-chat');
+            const val = inp.value; if(!val) return;
+            
+            chat.innerHTML += `<div style="margin-bottom: 10px;"><b>User:</b> ${val}</div>`; 
+            inp.value = "";
+            chat.scrollTop = chat.scrollHeight;
+
+            try {
+                // Correct Endpoint for Gemini 1.5 Flash
+                const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${API_KEY}`, {
+                    method: 'POST', 
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({ 
+                        contents: [{ 
+                            parts: [{ text: val }] 
+                        }] 
+                    })
+                });
+                
+                const data = await res.json();
+                
+                if (data.candidates && data.candidates[0].content.parts[0].text) {
+                    const responseText = data.candidates[0].content.parts[0].text;
+                    chat.innerHTML += `<div style="color:var(--neon); margin-bottom: 20px;"><b>Aura:</b> ${responseText}</div>`;
+                } else {
+                    chat.innerHTML += `<div style="color:var(--alert)">Error: API response was empty. Check key/billing.</div>`;
+                }
+                
+                chat.scrollTop = chat.scrollHeight;
+            } catch (e) { 
+                chat.innerHTML += "<div style='color:var(--alert)'>Connection Error: Check console or internet.</div>"; 
+            }
+        }
+
+        function loadPDF(input) { if(input.files[0]) { const r = new FileReader(); r.onload = e => { const f = document.getElementById('pdf-view'); f.src = e.target.result; f.style.display="block"; }; r.readAsDataURL(input.files[0]); } }
+        function saveNotes() { localStorage.setItem('eq_notes', document.getElementById('mdInput').value); }
+    </script>
+</body>
+</html>
